@@ -24,7 +24,7 @@
 
 ## 每次发布
 
-1. `main` 干净；`npm test` 全绿（当前 46/46），且 `main` 的 Test workflow（Linux + macOS）是绿的。
+1. `main` 干净；`npm test` 全绿（当前 49/49），且 `main` 的 Test workflow（Linux + macOS）是绿的。
 2. 改 `package.json` 的 `version`（`src/version.js` 从它读取）；`docs/protocol.md` 与钱包 `ai-wallet-p2-plan.md` §2.1 一致。
 3. **钱包 e2e 对真实 host**（本机手动，CI 里没有 Chrome）：在旁边的 `dogeuni-wallet` checkout（`main`，已 `yarn build:chrome`）里，对这份 checkout 跑 agent 的两组 e2e，Playwright Chromium 和本机 Google Chrome 各一遍：
    ```sh
@@ -34,7 +34,7 @@
    E2E_BROWSER=chrome E2E_REAL_HOST=../dogeuni-mcp node tests/e2e/agent-gateway.e2e.js
    E2E_BROWSER=chrome E2E_REAL_HOST=../dogeuni-mcp node tests/e2e/agent-spend.e2e.js
    ```
-   - 全部通过：0.1.0 时 agent-gateway 43/43（需要替身注入畸形消息的 3 项自动跳过）、agent-spend 66/66；0.1.1 时（钱包 1.4.22 之后的 main eec4309）agent-gateway 74/74、agent-spend 87/87。
+   - 全部通过：0.1.0 时 agent-gateway 43/43（需要替身注入畸形消息的 3 项自动跳过）、agent-spend 66/66；0.1.1 时（钱包 1.4.22 之后的 main eec4309）agent-gateway 74/74、agent-spend 87/87；0.1.2 时（钱包 1.4.39 之后的 main b5c78ed）agent-gateway 76/76、agent-spend 87/87。
    - 每次开头打印 `real host: … <version>, installed by dogeuni-mcp install (launcher …)`，版本应是第 2 步改后的版本；`hello` 的版本检查也用它。
    - host 由 `dogeuni-mcp install --extension-id <测试扩展> --hosts-dir <临时 profile>` 安装，Chrome 原样启动生成的 manifest 和 launcher；`DOGEUNI_HOME` 是临时目录。不碰 `~/.dogeuni`，也不碰真实 Chrome 的 NativeMessagingHosts 目录。广播全部被拦截，没有真实资金。
    - 只测了 `--hosts-dir` 指定目录的情况；不带 `--hosts-dir` 写进默认目录的那条路，留给发布后的冒烟测试（钱包 `ai-wallet-p2-plan.md` §6 第 7 步）。
