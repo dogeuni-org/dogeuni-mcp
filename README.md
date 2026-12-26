@@ -68,9 +68,9 @@ Requirements: DogeUni Wallet 1.4.21 or later (the first version with Settings �
    - `<hosts-dir>/com.dogeuni.agent.json`: the host manifest. `allowed_origins` lists only the given
      extension. The default hosts dir is `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`
      on macOS and `~/.config/google-chrome/NativeMessagingHosts` on Linux.
-   - `~/.dogeuni/host`: a 0755 sh launcher that runs `exec "<node>" "<…/bin/host.js>"` with absolute
-     paths, because Chrome does not pass your shell's `PATH`. If you switch Node versions (nvm, volta…),
-     run `install` again.
+   - `~/.dogeuni/host`: a `0700` sh launcher (written atomically) that runs `exec "<node>" "<…/bin/host.js>"`
+     with absolute paths, because Chrome does not pass your shell's `PATH`. If you switch Node versions
+     (nvm, volta…), run `install` again.
 
    `dogeuni-mcp uninstall [--hosts-dir <dir>]` removes both files and leaves `credentials.json`.
 
@@ -121,11 +121,15 @@ Without credentials they answer "Pair first: run `dogeuni-mcp pair`."
 
 ## Security notes
 
-- **The token is a local secret.** It is 32 random bytes in `~/.dogeuni/credentials.json` (0600, in a
-  0700 directory). Anyone who has it can call the wallet as this agent.
+- **The token is a local secret.** It is 32 random bytes in `~/.dogeuni/credentials.json` (mode `0600`,
+  written atomically in a `0700` directory). On read, `dogeuni-mcp` verifies via `lstat` that it is a
+  regular file (not a symlink), owned by the current user, with no group/other permission bits set. Anyone
+  who has it can call the wallet as this agent.
 - **The socket is not the security boundary.** Any process running as your user can connect to it.
   Every request carries the token, and the extension checks it. The extension stores only
   `SHA-256(token)`, never the token. Revoking the agent in the wallet takes effect on the next call.
+  The host caps concurrent socket connections (`32`, returning `BUSY` above the cap) and closes idle
+  connections after 6m30s.
 - The host manifest allows only the DogeUni extension ID to start the host. The host does no
   authentication itself.
 - Strings in tool output that the user controls (such as the agent name) are wrapped in
@@ -133,6 +137,8 @@ Without credentials they answer "Pair first: run `dogeuni-mcp pair`."
   are dropped.
 - The agent uses its own account, separate from your main accounts, and cannot pick another one: the
   wallet accepts only the documented params. Every limit is enforced in the wallet, not in this server.
+- Official npm releases are published from GitHub Actions via OIDC Trusted Publishing with SLSA provenance
+  and matching `SHA256SUMS` on GitHub Releases.
 
 ## Development
 
