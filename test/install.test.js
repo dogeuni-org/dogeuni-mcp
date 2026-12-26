@@ -16,7 +16,7 @@ function dirs() {
   return { home: t.home, hostsDir: path.join(t.base, 'NativeMessagingHosts') };
 }
 
-test('install writes the manifest and a 0755 launcher (via the CLI)', () => {
+test('install writes the manifest and a 0700 launcher (via the CLI)', () => {
   const { home, hostsDir } = dirs();
   const out = execFileSync(process.execPath, [CLI_BIN, 'install', '--hosts-dir', hostsDir], {
     env: { ...process.env, DOGEUNI_HOME: home },
@@ -35,7 +35,7 @@ test('install writes the manifest and a 0755 launcher (via the CLI)', () => {
   });
   assert.ok(path.isAbsolute(manifest.path));
 
-  assert.equal(fs.statSync(launcher).mode & 0o777, 0o755);
+  assert.equal(fs.statSync(launcher).mode & 0o777, 0o700);
   assert.equal(fs.statSync(home).mode & 0o777, 0o700);
   const script = fs.readFileSync(launcher, 'utf8');
   assert.ok(script.startsWith('#!/bin/sh\n'));
@@ -75,6 +75,13 @@ test('launcher quoting survives spaces, $, quotes and backticks', () => {
   fs.writeFileSync(script, launcherScript('/bin/echo', weird), { mode: 0o755 });
   const r = spawnSync(script, [], { encoding: 'utf8' });
   assert.equal(r.stdout, `${weird}\n`);
+});
+
+test('launcher quoting rejects newline or NUL in paths', () => {
+  const { home, hostsDir } = dirs();
+  assert.throws(() => launcherScript('/bin/echo\nrm -rf /', '/tmp/a'), /newline or NUL/);
+  assert.throws(() => install({ home, hostsDir, nodePath: '/bin/node\nid' }), /newline or NUL/);
+  assert.throws(() => install({ home, hostsDir, hostEntry: '/tmp/host\0.js' }), /newline or NUL/);
 });
 
 test('uninstall removes the manifest and launcher, keeps credentials', () => {

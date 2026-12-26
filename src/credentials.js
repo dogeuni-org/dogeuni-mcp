@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TOKEN_RE } from './pairing.js';
@@ -14,13 +15,24 @@ export class InvalidCredentialsError extends Error {}
  * @returns {Credentials | null} null if the file does not exist
  */
 export function readCredentials(home) {
-  let raw;
+  const dest = credentialsPath(home);
+  let st;
   try {
-    raw = fs.readFileSync(credentialsPath(home), 'utf8');
+    st = fs.lstatSync(dest);
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw err;
   }
+  if (!st.isFile()) {
+    throw new InvalidCredentialsError('credentials.json must be a regular file');
+  }
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) {
+    throw new InvalidCredentialsError('credentials.json is owned by another user');
+  }
+  if ((st.mode & 0o077) !== 0) {
+    throw new InvalidCredentialsError('credentials.json permissions are too open (expected 0600)');
+  }
+  const raw = fs.readFileSync(dest, 'utf8');
   let c;
   try {
     c = JSON.parse(raw);
@@ -41,14 +53,21 @@ export function readCredentials(home) {
 export function writeCredentials(home, { agentId, name, token }) {
   ensureHomeDir(home);
   const dest = credentialsPath(home);
-  const tmp = path.join(home, `.credentials.${process.pid}.tmp`);
-  const fd = fs.openSync(tmp, 'w', 0o600);
+  const tmp = path.join(home, `.credentials.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, 'wx', 0o600);
   try {
     fs.writeSync(fd, JSON.stringify({ agentId, name, token }, null, 2) + '\n');
     fs.fsyncSync(fd);
-  } finally {
+  } catch (err) {
     fs.closeSync(fd);
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* best effort */
+    }
+    throw err;
   }
+  fs.closeSync(fd);
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, dest);
 }

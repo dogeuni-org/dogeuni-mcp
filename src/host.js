@@ -12,6 +12,12 @@ import { dogeuniHome, ensureHomeDir, socketPath } from './paths.js';
 import { VERSION } from './version.js';
 
 const BAD_REQUEST_LINE = JSON.stringify({ id: null, error: { code: 'BAD_REQUEST' } }) + '\n';
+const BUSY_LINE = JSON.stringify({ id: null, error: { code: 'BUSY' } }) + '\n';
+
+/** Max concurrent local unix-socket connections (defense against local fd/memory exhaustion). */
+export const MAX_CONNS = 32;
+/** Idle timeout for a unix-socket connection (exceeds the 6-minute approval/submit window). */
+export const IDLE_TIMEOUT_MS = 6 * 60_000 + 30_000;
 
 const log = (msg) => process.stderr.write(`dogeuni-mcp host: ${msg}\n`);
 
@@ -59,9 +65,9 @@ function listen(p) {
 
 /**
  * Run the host until stdin closes. Exits the process.
- * @param {{ home?: string }} [opts]
+ * @param {{ home?: string, maxConns?: number, idleTimeoutMs?: number }} [opts]
  */
-export async function runHost({ home = dogeuniHome() } = {}) {
+export async function runHost({ home = dogeuniHome(), maxConns = MAX_CONNS, idleTimeoutMs = IDLE_TIMEOUT_MS } = {}) {
   const sock = socketPath(home);
   try {
     ensureHomeDir(home);
@@ -130,9 +136,17 @@ export async function runHost({ home = dogeuniHome() } = {}) {
 
   server.on('connection', (socket) => {
     if (shuttingDown) return socket.destroy();
+    if (conns.size >= maxConns) {
+      socket.end(BUSY_LINE);
+      setTimeout(() => socket.destroy(), 1000).unref();
+      return;
+    }
     const conn = nextConn++;
     const state = { socket, used: false, dead: false };
     conns.set(conn, state);
+    if (idleTimeoutMs > 0) {
+      socket.setTimeout(idleTimeoutMs, () => socket.destroy());
+    }
 
     const badRequest = () => {
       if (state.dead) return;

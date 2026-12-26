@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { MAX_INBOUND } from '../src/framing.js';
+import { MAX_CONNS } from '../src/host.js';
 import { VERSION } from '../src/version.js';
 import { canConnect, connectClient, makeStaleSocket, startHost, tmpHome } from './helpers.js';
 
@@ -214,6 +215,27 @@ test('refuses to replace a non-socket file', async () => {
   const { code } = await host.exited;
   assert.equal(code, 1);
   assert.equal(fs.readFileSync(sock, 'utf8'), 'keep me');
+});
+
+test('enforces MAX_CONNS concurrent connection cap with BUSY', async () => {
+  const { sock, host } = await setup();
+  const held = [];
+  for (let i = 0; i < MAX_CONNS; i++) {
+    held.push(await connectClient(sock));
+  }
+  const extra = await connectClient(sock);
+  assert.deepEqual(await extra.lines.next(), { id: null, error: { code: 'BUSY' } });
+  await extra.closed;
+
+  // Closing one frees a slot for a new client.
+  held.pop().close();
+  await new Promise((r) => setTimeout(r, 50));
+  const ok = await connectClient(sock);
+  ok.send({ id: 1, token: TOKEN, method: 'wallet.status', params: {} });
+  const call = await host.fromHost.next((m) => m.type === 'call');
+  assert.equal(call.id, 1);
+  ok.close();
+  for (const c of held) c.close();
 });
 
 test('stdin EOF: socket removed, clients disconnected, exit 0', async () => {
