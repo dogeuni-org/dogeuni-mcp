@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { InvalidCredentialsError, readCredentials, writeCredentials } from '../src/credentials.js';
 import { MSG_NOT_RUNNING } from '../src/messages.js';
 import { TOKEN_RE, pairingCode } from '../src/pairing.js';
 import { CLI_BIN, fakeSocketPeer, tmpHome } from './helpers.js';
@@ -81,4 +82,22 @@ test('pair: invalid --name is refused before contacting the wallet', async () =>
   const r = await runCli(home, ['pair', '--name', 'x'.repeat(41)]);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /1–40 characters/);
+});
+
+test('credentials: readCredentials refuses symlinks and overly open permissions', () => {
+  const { home } = setup();
+  const token = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+  writeCredentials(home, { agentId: 'a1', name: 'Test', token });
+  assert.deepEqual(readCredentials(home), { agentId: 'a1', name: 'Test', token });
+
+  const file = path.join(home, 'credentials.json');
+  fs.chmodSync(file, 0o644);
+  assert.throws(() => readCredentials(home), (err) => err instanceof InvalidCredentialsError && /too open/.test(err.message));
+  fs.chmodSync(file, 0o600);
+  assert.equal(readCredentials(home).token, token);
+
+  const realTarget = path.join(home, 'target.json');
+  fs.renameSync(file, realTarget);
+  fs.symlinkSync(realTarget, file);
+  assert.throws(() => readCredentials(home), (err) => err instanceof InvalidCredentialsError && /regular file/.test(err.message));
 });
